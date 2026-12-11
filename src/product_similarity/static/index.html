@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Product Similarity Search</title>
+<style>
+ :root{--bg:#f6f7f9;--card:#fff;--ink:#1d2330;--mute:#667085;--accent:#2f6fed;--line:#e3e6ec}
+ @media (prefers-color-scheme:dark){:root{--bg:#12151b;--card:#1b2029;--ink:#e8ebf2;--mute:#9aa3b5;--line:#2b3240}}
+ *{box-sizing:border-box} body{margin:0;font:15px/1.45 system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+ header{padding:22px 28px;border-bottom:1px solid var(--line);background:var(--card)}
+ h1{margin:0;font-size:20px} header p{margin:4px 0 0;color:var(--mute)}
+ main{max-width:1180px;margin:0 auto;padding:22px}
+ .bar{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+ input,select,button{font:inherit;padding:10px 12px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+ input#q{flex:1 1 360px} button{background:var(--accent);color:#fff;border:0;cursor:pointer} button:disabled{opacity:.6}
+ #hint,#picker{color:var(--mute);font-size:13px;margin:6px 0 14px}
+ #picker div{padding:6px 8px;border-radius:6px;cursor:pointer;color:var(--ink)} #picker div:hover{background:var(--line)}
+ #err{color:#d92d20;margin:8px 0}
+ .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px}
+ .card{background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden;display:flex;flex-direction:column}
+ .card img{width:100%;height:170px;object-fit:contain;background:#fff}
+ .body{padding:10px 12px;display:flex;flex-direction:column;gap:4px;flex:1}
+ .score{font-weight:600;color:var(--accent)} .t{font-size:13px} .m{color:var(--mute);font-size:12px}
+ .bar2{height:4px;background:var(--line);border-radius:2px}.bar2 i{display:block;height:4px;background:var(--accent);border-radius:2px}
+ a{color:var(--accent);text-decoration:none;font-size:13px}
+</style></head><body>
+<header><h1>Product Recommendation Similarity Search</h1>
+<p id="meta">Loading…</p></header>
+<main>
+ <div class="bar">
+  <input id="q" placeholder="Catalogue id (P00005), a product name, or free text e.g. wireless bluetooth earphones with mic">
+  <select id="cat"><option value="">Any category</option></select>
+  <select id="n"><option>5</option><option selected>10</option><option>20</option></select>
+  <button id="go">Find similar</button>
+ </div>
+ <div id="hint">Type 2+ letters of a product name to pick an existing product, or just press Find similar to search by your text.</div>
+ <div id="picker"></div><div id="err"></div><div id="out" class="grid"></div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+fetch("/health").then(r=>r.json()).then(h=>$("meta").textContent=`${h.products.toLocaleString()} products · ${h.embedder} embeddings · cosine similarity · API docs at /docs`);
+fetch("/categories").then(r=>r.json()).then(cs=>cs.forEach(c=>$("cat").add(new Option(c,c))));
+let timer;
+$("q").addEventListener("input",()=>{clearTimeout(timer);const v=$("q").value.trim();
+ if(v.length<2||/^P\d+$/i.test(v)){$("picker").innerHTML="";return}
+ timer=setTimeout(async()=>{const r=await fetch("/products?limit=6&q="+encodeURIComponent(v));const items=await r.json();
+  $("picker").innerHTML=items.length?"Existing products: ":"";
+  items.forEach(p=>{const d=document.createElement("div");d.textContent=`${p.catalogue_id} · ${p.name.slice(0,90)}`;
+   d.onclick=()=>{$("q").value=p.catalogue_id;$("picker").innerHTML="";go()};$("picker").appendChild(d)})},250)});
+$("q").addEventListener("keydown",e=>{if(e.key==="Enter")go()});$("go").onclick=go;
+async function go(){
+ const q=$("q").value.trim(); if(!q)return; $("err").textContent=""; $("go").disabled=true; $("out").innerHTML="";
+ try{
+  const r=await fetch("/recommend",{method:"POST",headers:{"Content-Type":"application/json"},
+   body:JSON.stringify({query:q,top_n:+$("n").value,category:$("cat").value||null})});
+  const j=await r.json(); if(!r.ok) throw new Error(j.detail||"Request failed");
+  $("hint").textContent=`Results for ${j.by==="id"?"catalogue product":"text query"}: ${q}`;
+  $("out").innerHTML=j.results.map(p=>`<div class="card">${p.image?`<img loading="lazy" src="${esc(p.image)}" alt="">`:""}
+   <div class="body"><div class="score">#${p.rank} · ${p.similarity.toFixed(3)}</div>
+   <div class="bar2"><i style="width:${Math.max(0,p.similarity)*100}%"></i></div>
+   <div class="t">${esc(p.name).slice(0,120)}</div>
+   <div class="m">${esc(p.main_category)} › ${esc(p.sub_category)}${p.discount_price?` · ₹${Number(p.discount_price).toLocaleString()}`:""}</div>
+   <div class="m">${esc(p.catalogue_id)}${p.link?` · <a href="${esc(p.link)}" target="_blank" rel="noopener">Open</a>`:""}</div></div></div>`).join("");
+ }catch(e){$("err").textContent=e.message}finally{$("go").disabled=false}}
+</script></body></html>
